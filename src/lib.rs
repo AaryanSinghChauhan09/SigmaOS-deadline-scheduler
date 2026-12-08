@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! SigmaOS-deadline-scheduler — SCHED_DEADLINE admission control.
 //!
 //! Parses /proc/<pid>/sched dl_runtime/dl_deadline/dl_period,
