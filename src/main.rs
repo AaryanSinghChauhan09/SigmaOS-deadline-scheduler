@@ -1,164 +1,138 @@
-//! SigmaOS-deadline-scheduler — CLI over the persistent scheduler store.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! sigmaos-deadline — SCHED_DEADLINE inspector CLI.
 //!
-//! Commands:
-//!   scheduler add <id> <name> [kind] [detail]
-//!   scheduler list
-//!   event add <id> <subject> [detail] [timestamp]
-//!   event list
-//!   stats
+//! Usage:
+//!   sigmaos-deadline show <pid>         # dl params of a process
+//!   sigmaos-deadline plan <pid> <rt> <dl> <per> [--yes]  # chrt -d plan
+//!   sigmaos-deadline validate <rt> <dl> <per>
 //!
-//! Store location: `--store PATH`, `$SIGMAOS_DEADLINE_SCHEDULER_STORE`, else
-//! `$XDG_STATE_HOME/sigmaos/deadline-scheduler.db`.
+//! Env SIGMAOS_PROC overrides /proc.
 
-use std::path::PathBuf;
+use deadline_scheduler as lib;
 use std::process::ExitCode;
-use std::time::{SystemTime, UNIX_EPOCH};
-
-use deadline_scheduler::{DeadlineScheduler, Event, Scheduler};
-
-fn fail(msg: impl std::fmt::Display) -> ExitCode {
-    eprintln!("sigmaos-deadline-scheduler: {msg}");
-    ExitCode::FAILURE
-}
-
-fn usage() -> ! {
-    eprintln!(
-        "usage: sigmaos-deadline-scheduler [--store PATH] <command>\n\
-         \n\
-         commands:\n\
-         \x20 scheduler add <id> <name> [kind] [detail]\n\
-         \x20 scheduler list\n\
-         \x20 event add <id> <subject> [detail] [timestamp]\n\
-         \x20 event list\n\
-         \x20 stats"
-    );
-    std::process::exit(2);
-}
-
-fn store_path(args: &[String]) -> Result<(PathBuf, Vec<String>), ExitCode> {
-    let mut path = std::env::var("SIGMAOS_DEADLINE_SCHEDULER_STORE")
-        .map(PathBuf::from)
-        .ok()
-        .or_else(|| {
-            std::env::var("XDG_STATE_HOME")
-                .ok()
-                .map(|d| PathBuf::from(d).join("sigmaos/deadline-scheduler.db"))
-        })
-        .or_else(|| {
-            std::env::var("HOME")
-                .ok()
-                .map(|h| PathBuf::from(h).join(".local/state/sigmaos/deadline-scheduler.db"))
-        })
-        .unwrap_or_else(|| PathBuf::from("deadline-scheduler.db"));
-    let mut rest = Vec::new();
-    let mut it = args.iter();
-    while let Some(a) = it.next() {
-        if a == "--store" {
-            match it.next() {
-                Some(p) => path = PathBuf::from(p),
-                None => return Err(fail("--store requires a path")),
-            }
-        } else {
-            rest.push(a.clone());
-        }
-    }
-    Ok((path, rest))
-}
-
-fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
-}
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.iter().any(|a| a == "--help" || a == "-h") {
-        usage();
+    let args: Vec<String> = std::env::args().collect();
+    if args.len() < 2 {
+        eprintln!("usage: sigmaos-deadline <show|plan|validate> ...");
+        return ExitCode::from(2);
     }
-    let (path, rest) = match store_path(&args) {
-        Ok(v) => v,
-        Err(code) => return code,
-    };
-    let mut store = match DeadlineScheduler::load_from(&path) {
-        Ok(s) => s,
-        Err(e) => return fail(format!("cannot load {}: {e}", path.display())),
-    };
-    let (cmd, rest) = match rest.split_first() {
-        Some((c, sub)) => (c.as_str(), sub),
-        None => usage(),
-    };
-
-    let mut dirty = false;
-    match cmd {
-        "scheduler" => match rest.first().map(String::as_str) {
-            Some("add") => {
-                let (id, name) = match (rest.get(1), rest.get(2)) {
-                    (Some(i), Some(n)) => (i.clone(), n.clone()),
-                    _ => usage(),
-                };
-                let kind = rest.get(3).cloned().unwrap_or_else(|| "default".into());
-                let detail = rest.get(4).cloned().unwrap_or_default();
-                match store.add_scheduler(Scheduler {
-                    id,
-                    name,
-                    kind,
-                    detail,
-                }) {
-                    Ok(()) => dirty = true,
-                    Err(e) => return fail(e),
+    let yes = args.iter().any(|a| a == "--yes");
+    match args[1].as_str() {
+        "show" => {
+            let Some(pid) = args.get(2).and_then(|s| s.parse::<u32>().ok()) else {
+                eprintln!("usage: sigmaos-deadline show <pid>");
+                return ExitCode::from(2);
+            };
+            let proc = std::env::var("SIGMAOS_PROC").unwrap_or_else(|_| "/proc".into());
+            let sched = std::path::Path::new(&proc)
+                .join(pid.to_string())
+                .join("sched");
+            match std::fs::read_to_string(&sched) {
+                Ok(t) => match lib::parse_dl_sched(&t) {
+                    Some(p) => {
+                        println!(
+                            "pid {pid}: runtime={}ns deadline={}ns period={}ns util={:.3}",
+                            p.runtime_ns,
+                            p.deadline_ns,
+                            p.period_ns,
+                            p.utilization()
+                        );
+                        println!("CBS valid: {}", p.valid());
+                        ExitCode::SUCCESS
+                    }
+                    None => {
+                        println!("pid {pid}: no SCHED_DEADLINE params (not deadline-scheduled)");
+                        ExitCode::SUCCESS
+                    }
+                },
+                Err(e) => {
+                    eprintln!("{sched:?}: {e}");
+                    ExitCode::FAILURE
                 }
             }
-            Some("list") => {
-                for it in store.schedulers() {
-                    println!("{}\t{}\t{}\t{}", it.id, it.name, it.kind, it.detail);
-                }
-            }
-            _ => usage(),
-        },
-        "event" => match rest.first().map(String::as_str) {
-            Some("add") => {
-                let (id, subject) = match (rest.get(1), rest.get(2)) {
-                    (Some(i), Some(s)) => (i.clone(), s.clone()),
-                    _ => usage(),
-                };
-                let detail = rest.get(3).cloned().unwrap_or_default();
-                let timestamp = match rest.get(4) {
-                    Some(t) => match t.parse::<u64>() {
-                        Ok(v) => v,
-                        Err(_) => return fail(format!("invalid timestamp: {t}")),
-                    },
-                    None => now(),
-                };
-                match store.add_event(Event {
-                    id,
-                    subject,
-                    detail,
-                    timestamp,
-                }) {
-                    Ok(()) => dirty = true,
-                    Err(e) => return fail(e),
-                }
-            }
-            Some("list") => {
-                for e in store.events() {
-                    println!("{}\t{}\t{}\t{}", e.id, e.subject, e.timestamp, e.detail);
-                }
-            }
-            _ => usage(),
-        },
-        "stats" => {
-            println!("schedulers: {}", store.scheduler_count());
-            println!("events: {}", store.event_count());
         }
-        _ => usage(),
-    }
-
-    if dirty {
-        if let Err(e) = store.save_to(&path) {
-            return fail(format!("cannot save {}: {e}", path.display()));
+        "validate" => {
+            if args.len() < 5 {
+                eprintln!(
+                    "usage: sigmaos-deadline validate <runtime_ns> <deadline_ns> <period_ns>"
+                );
+                return ExitCode::from(2);
+            }
+            let nums: Result<Vec<u64>, _> = args[2..5].iter().map(|s| s.parse()).collect();
+            match nums {
+                Ok(v) => {
+                    let p = lib::DlParams {
+                        runtime_ns: v[0],
+                        deadline_ns: v[1],
+                        period_ns: v[2],
+                    };
+                    match lib::admission_check(&p) {
+                        Ok(()) => {
+                            println!("OK: util={:.3}", p.utilization());
+                            ExitCode::SUCCESS
+                        }
+                        Err(e) => {
+                            eprintln!("REJECT: {e}");
+                            ExitCode::FAILURE
+                        }
+                    }
+                }
+                Err(e) => {
+                    eprintln!("bad number: {e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        "plan" => {
+            if args.len() < 6 {
+                eprintln!("usage: sigmaos-deadline plan <pid> <rt> <dl> <per> [--yes]");
+                return ExitCode::from(2);
+            }
+            let pid: u32 = match args[2].parse() {
+                Ok(p) => p,
+                Err(e) => {
+                    eprintln!("bad pid: {e}");
+                    return ExitCode::FAILURE;
+                }
+            };
+            let nums: Result<Vec<u64>, _> = args[3..6].iter().map(|s| s.parse()).collect();
+            let v = match nums {
+                Ok(v) => v,
+                Err(e) => {
+                    eprintln!("bad number: {e}");
+                    return ExitCode::FAILURE;
+                }
+            };
+            let p = lib::DlParams {
+                runtime_ns: v[0],
+                deadline_ns: v[1],
+                period_ns: v[2],
+            };
+            if let Err(e) = lib::admission_check(&p) {
+                eprintln!("REJECT: {e}");
+                return ExitCode::FAILURE;
+            }
+            let argv = lib::chrt_argv(pid, &p, args.iter().any(|a| a == "--fifo-other"));
+            if !yes {
+                println!("# plan: {}", argv.join(" "));
+                return ExitCode::SUCCESS;
+            }
+            match std::process::Command::new(&argv[0])
+                .args(&argv[1..])
+                .status()
+            {
+                Ok(s) if s.success() => ExitCode::SUCCESS,
+                Ok(s) => ExitCode::from(s.code().unwrap_or(1) as u8),
+                Err(e) => {
+                    eprintln!("{e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        _ => {
+            eprintln!("usage: sigmaos-deadline <show|plan|validate> ...");
+            ExitCode::from(2)
         }
     }
-    ExitCode::SUCCESS
 }
