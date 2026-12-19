@@ -1,6 +1,6 @@
 ---
 name: sigmaos-deadline-scheduler-maintenance
-description: Maintain SigmaOS-deadline-scheduler (system): deadline scheduler component
+description: "Maintain SigmaOS-deadline-scheduler (system): deadline scheduler component"
 ---
 
 # SigmaOS-deadline-scheduler Maintenance & Parity Skill
