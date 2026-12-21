@@ -7,7 +7,7 @@ description = "SCHED_DEADLINE admission control"
 upstream = []
 
 [contract]
-provides = ["component"]
+provides = ["sigmaos-deadline-scheduler"]
 depends_on = []
 
 [maturity]
