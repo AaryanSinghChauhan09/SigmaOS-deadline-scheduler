@@ -4,7 +4,7 @@
 
 ## 1. Current Working Status
 
-- **Description:** deadline scheduler component
+- **Description:** SCHED_DEADLINE admission control
 - **Working State:** **Implemented & Tested**
 - **Component Metadata:** Name `SigmaOS-deadline-scheduler` · Version `0.1.0` · Kind `kernel_subsystem` · Category `Kernel`
 - **Declared Maturity:** `Implemented` | **Active Registry (`COMPONENTS-ACTIVE.toml`):** No

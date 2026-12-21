@@ -3,7 +3,7 @@ name = "SigmaOS-deadline-scheduler"
 tier = 2
 stability = "beta"
 language = "rust"
-description = "deadline scheduler component"
+description = "SCHED_DEADLINE admission control"
 upstream = []
 
 [contract]
