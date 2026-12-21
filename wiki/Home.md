@@ -4,7 +4,7 @@ deadline scheduler component
 
 ## Overview
 
-`SigmaOS-deadline-scheduler` is a SigmaOS component repository. It follows the fleet-wide
+`SigmaOS-deadline-scheduler` — SCHED_DEADLINE admission control. It follows the fleet-wide
 engineering principles: single responsibility, fail-fast errors, secure
 defaults, AAA-tested code, and SigmaOS identity only.
 
