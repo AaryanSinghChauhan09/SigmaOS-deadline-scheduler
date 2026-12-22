@@ -4,7 +4,7 @@ deadline scheduler component
 
 ## Component contract
 
-- **Provides:** component
+- **Provides:** `sigmaos-deadline-scheduler`
 - **Maturity:** Implemented
 - **Language:** rust
 
