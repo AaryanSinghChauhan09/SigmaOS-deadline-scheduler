@@ -1,6 +1,6 @@
 # SigmaOS-deadline-scheduler
 
-- **Description:** deadline scheduler component
+- **Description:** SCHED_DEADLINE admission control
 - **Language:** rust · **Maturity:** Implemented
 - **Implementation:** Rust crate — 2 source file(s), ~334 non-empty LOC
 - **Tests:** `tests/` present
