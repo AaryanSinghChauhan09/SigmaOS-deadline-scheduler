@@ -20,7 +20,7 @@ Use this skill whenever modifying `SigmaOS-deadline-scheduler` code, tests, mani
 | **Language** | rust |
 | **License** | GPL-3.0-or-later |
 | **Tier** | Tier 2 |
-| **Provides** | "component" |
+| **Provides** | "sigmaos-deadline-scheduler" |
 | **Depends on** | None declared |
 
 ## 2. Current Status
